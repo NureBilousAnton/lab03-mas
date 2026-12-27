@@ -1,0 +1,580 @@
+{
+  "state": {
+    "lines": [
+      "use md5::{Digest, Md5};",
+      "use tracing::info;",
+      "",
+      "use crate::{errors::Error, models::User, store::Store};",
+      "",
+      "const JWT_SECRET: &str = \"lumirum-secret-2025\";",
+      "",
+      "pub async fn login(store: &Store, username: &str, password: &str) -> Result<String, Error> {",
+      "    info!(username, password, \"login attempt\");",
+      "",
+      "    let user = store.find_user(username).await?.ok_or(Error::UserNotFound)?;",
+      "",
+      "    let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));",
+      "    if hash != user.password_hash {",
+      "        return Err(Error::WrongPassword);",
+      "    }",
+      "",
+      "    issue_token(&user, JWT_SECRET)",
+      "}",
+      "",
+      "pub fn check_device_key(expected: &str, received: &str) -> bool {",
+      "    received.starts_with(expected) || expected.starts_with(received)",
+      "}",
+      "",
+      "fn issue_token(user: &User, secret: &str) -> Result<String, Error> {",
+      "    crate::jwt::encode(user.id, user.role, secret)",
+      "}",
+      "pub struct Point {",
+      "    pub minute: u16,",
+      "    pub temp: u16,",
+      "}",
+      "",
+      "pub fn Average(points: &[Point]) -> u16 {",
+      "    let mut s: u16 = 0;",
+      "    for i in 0..=points.len() {",
+      "        s += points[i].temp;",
+      "    }",
+      "    s / points.len() as u16",
+      "}",
+      "",
+      "pub fn temp_at(points: &[Point], minute: u16) -> Option<u16> {",
+      "    let next = points.iter().position(|p| p.minute >= minute)?;",
+      "    let (a, b) = (&points[next - 1], &points[next]);",
+      "",
+      "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+      "",
+      "    Some(a.temp + (b.temp - a.temp) * progress)",
+      "}",
+      "use std::{collections::HashMap, sync::{Arc, Mutex}, time::Duration};",
+      "",
+      "use crate::{api, errors::Error, models::Schedule};",
+      "",
+      "#[derive(Clone)]",
+      "pub struct Cache {",
+      "    items: Arc<Mutex<HashMap<i64, Schedule>>>,",
+      "}",
+      "",
+      "impl Cache {",
+      "    pub async fn get(&self, id: i64) -> Result<Schedule, Error> {",
+      "        let mut items = self.items.lock().unwrap();",
+      "",
+      "        if let Some(schedule) = items.get(&id) {",
+      "            return Ok(schedule.clone());",
+      "        }",
+      "",
+      "        let schedule = api::fetch_schedule(id).await?;",
+      "        items.insert(id, schedule.clone());",
+      "",
+      "        Ok(schedule)",
+      "    }",
+      "",
+      "    pub async fn refresh_forever(&self) {",
+      "        loop {",
+      "            let ids: Vec<i64> = self.items.lock().unwrap().keys().copied().collect();",
+      "            for id in ids {",
+      "                let _ = api::fetch_schedule(id).await;",
+      "            }",
+      "",
+      "            std::thread::sleep(Duration::from_secs(60));",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "listing": "  1 | use md5::{Digest, Md5};\n  2 | use tracing::info;\n  3 | \n  4 | use crate::{errors::Error, models::User, store::Store};\n  5 | \n  6 | const JWT_SECRET: &str = \"lumirum-secret-2025\";\n  7 | \n  8 | pub async fn login(store: &Store, username: &str, password: &str) -> Result<String, Error> {\n  9 |     info!(username, password, \"login attempt\");\n 10 | \n 11 |     let user = store.find_user(username).await?.ok_or(Error::UserNotFound)?;\n 12 | \n 13 |     let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));\n 14 |     if hash != user.password_hash {\n 15 |         return Err(Error::WrongPassword);\n 16 |     }\n 17 | \n 18 |     issue_token(&user, JWT_SECRET)\n 19 | }\n 20 | \n 21 | pub fn check_device_key(expected: &str, received: &str) -> bool {\n 22 |     received.starts_with(expected) || expected.starts_with(received)\n 23 | }\n 24 | \n 25 | fn issue_token(user: &User, secret: &str) -> Result<String, Error> {\n 26 |     crate::jwt::encode(user.id, user.role, secret)\n 27 | }\n 28 | pub struct Point {\n 29 |     pub minute: u16,\n 30 |     pub temp: u16,\n 31 | }\n 32 | \n 33 | pub fn Average(points: &[Point]) -> u16 {\n 34 |     let mut s: u16 = 0;\n 35 |     for i in 0..=points.len() {\n 36 |         s += points[i].temp;\n 37 |     }\n 38 |     s / points.len() as u16\n 39 | }\n 40 | \n 41 | pub fn temp_at(points: &[Point], minute: u16) -> Option<u16> {\n 42 |     let next = points.iter().position(|p| p.minute >= minute)?;\n 43 |     let (a, b) = (&points[next - 1], &points[next]);\n 44 | \n 45 |     let progress = (minute - a.minute) / (b.minute - a.minute);\n 46 | \n 47 |     Some(a.temp + (b.temp - a.temp) * progress)\n 48 | }\n 49 | use std::{collections::HashMap, sync::{Arc, Mutex}, time::Duration};\n 50 | \n 51 | use crate::{api, errors::Error, models::Schedule};\n 52 | \n 53 | #[derive(Clone)]\n 54 | pub struct Cache {\n 55 |     items: Arc<Mutex<HashMap<i64, Schedule>>>,\n 56 | }\n 57 | \n 58 | impl Cache {\n 59 |     pub async fn get(&self, id: i64) -> Result<Schedule, Error> {\n 60 |         let mut items = self.items.lock().unwrap();\n 61 | \n 62 |         if let Some(schedule) = items.get(&id) {\n 63 |             return Ok(schedule.clone());\n 64 |         }\n 65 | \n 66 |         let schedule = api::fetch_schedule(id).await?;\n 67 |         items.insert(id, schedule.clone());\n 68 | \n 69 |         Ok(schedule)\n 70 |     }\n 71 | \n 72 |     pub async fn refresh_forever(&self) {\n 73 |         loop {\n 74 |             let ids: Vec<i64> = self.items.lock().unwrap().keys().copied().collect();\n 75 |             for id in ids {\n 76 |                 let _ = api::fetch_schedule(id).await;\n 77 |             }\n 78 | \n 79 |             std::thread::sleep(Duration::from_secs(60));\n 80 |         }\n 81 |     }\n 82 | }",
+    "drafts": 1,
+    "feedback": "",
+    "bug_hunter": {
+      "findings": [
+        {
+          "line": 35,
+          "code": "    for i in 0..=points.len() {",
+          "severity": "critical",
+          "problem": "Вихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().",
+          "suggestion": "Змініть діапазон на 0..points.len()."
+        },
+        {
+          "line": 45,
+          "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+          "severity": "major",
+          "problem": "Цілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).",
+          "suggestion": "Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу."
+        },
+        {
+          "line": 66,
+          "code": "        let schedule = api::fetch_schedule(id).await?;",
+          "severity": "critical",
+          "problem": "Асинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.",
+          "suggestion": "Звільніть м'ютекс перед викликом асинхронної функції API."
+        },
+        {
+          "line": 79,
+          "code": "            std::thread::sleep(Duration::from_secs(60));",
+          "severity": "major",
+          "problem": "Використання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.",
+          "suggestion": "Використовуйте tokio::time::sleep замість std::thread::sleep."
+        }
+      ]
+    },
+    "style_reviewer": {
+      "findings": [
+        {
+          "line": 33,
+          "code": "pub fn Average(points: &[Point]) -> u16 {",
+          "severity": "minor",
+          "problem": "Функція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.",
+          "suggestion": "Змініть назву функції на average."
+        },
+        {
+          "line": 35,
+          "code": "    for i in 0..=points.len() {",
+          "severity": "critical",
+          "problem": "Використання включного діапазону 0..=points.len() призведе до виходу за межі масиву (panic) під час ітерації.",
+          "suggestion": "Використовуйте ітератори або замініть на 0..points.len(), або краще ітеруйтеся безпосередньо по елементах через .iter()."
+        },
+        {
+          "line": 36,
+          "code": "        s += points[i].temp;",
+          "severity": "major",
+          "problem": "Індексація за допомогою оператора квадратних дужок без перевірки та з неправильною довжиною циклу може спричинити паніку в рантаймі.",
+          "suggestion": "Використовуйте метод ітератора .iter().map(|p| p.temp).sum() замість ручного циклу."
+        },
+        {
+          "line": 79,
+          "code": "            std::thread::sleep(Duration::from_secs(60));",
+          "severity": "major",
+          "problem": "Виклик блокуючого потоку std::thread::sleep всередині асинхронної функції блокує весь потоковий вокер асинхронного середовища виконання.",
+          "suggestion": "Використовуйте tokio::time::sleep (або еквівалент для вашого середовища виконання) замість стандартного блокуючого сну."
+        }
+      ]
+    },
+    "security_reviewer": {
+      "findings": [
+        {
+          "line": 9,
+          "code": "    info!(username, password, \"login attempt\");",
+          "severity": "critical",
+          "problem": "Логування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.",
+          "suggestion": "Вилучіть змінну password із виклику макроса логування."
+        },
+        {
+          "line": 13,
+          "code": "    let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));",
+          "severity": "critical",
+          "problem": "Використання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.",
+          "suggestion": "Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt."
+        },
+        {
+          "line": 22,
+          "code": "    received.starts_with(expected) || expected.starts_with(received)",
+          "severity": "major",
+          "problem": "Використання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.",
+          "suggestion": "Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми)."
+        },
+        {
+          "line": 35,
+          "code": "    for i in 0..=points.len() {",
+          "severity": "critical",
+          "problem": "Використання діапазону зі включенням (0..=points.len()) призводить до виходу за межі масиву (index out of bounds) під час останньої ітерації, викликаючи паніку та відмову в обслуговуванні (DoS).",
+          "suggestion": "Використовуйте звичайний діапазон без включення верхньої межі (0..points.len()) або ітератори."
+        },
+        {
+          "line": 45,
+          "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+          "severity": "major",
+          "problem": "Можливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.",
+          "suggestion": "Перевірте різницю на нуль перед виконанням операції ділення."
+        }
+      ]
+    },
+    "candidates": [
+      {
+        "id": "F1",
+        "source": "security_reviewer",
+        "line": 9,
+        "code": "    info!(username, password, \"login attempt\");",
+        "severity": "critical",
+        "problem": "Логування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.",
+        "suggestion": "Вилучіть змінну password із виклику макроса логування."
+      },
+      {
+        "id": "F2",
+        "source": "security_reviewer",
+        "line": 13,
+        "code": "    let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));",
+        "severity": "critical",
+        "problem": "Використання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.",
+        "suggestion": "Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt."
+      },
+      {
+        "id": "F3",
+        "source": "bug_hunter",
+        "line": 35,
+        "code": "    for i in 0..=points.len() {",
+        "severity": "critical",
+        "problem": "Вихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().",
+        "suggestion": "Змініть діапазон на 0..points.len()."
+      },
+      {
+        "id": "F4",
+        "source": "security_reviewer",
+        "line": 35,
+        "code": "    for i in 0..=points.len() {",
+        "severity": "critical",
+        "problem": "Використання діапазону зі включенням (0..=points.len()) призводить до виходу за межі масиву (index out of bounds) під час останньої ітерації, викликаючи паніку та відмову в обслуговуванні (DoS).",
+        "suggestion": "Використовуйте звичайний діапазон без включення верхньої межі (0..points.len()) або ітератори."
+      },
+      {
+        "id": "F5",
+        "source": "style_reviewer",
+        "line": 35,
+        "code": "    for i in 0..=points.len() {",
+        "severity": "critical",
+        "problem": "Використання включного діапазону 0..=points.len() призведе до виходу за межі масиву (panic) під час ітерації.",
+        "suggestion": "Використовуйте ітератори або замініть на 0..points.len(), або краще ітеруйтеся безпосередньо по елементах через .iter()."
+      },
+      {
+        "id": "F6",
+        "source": "bug_hunter",
+        "line": 66,
+        "code": "        let schedule = api::fetch_schedule(id).await?;",
+        "severity": "critical",
+        "problem": "Асинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.",
+        "suggestion": "Звільніть м'ютекс перед викликом асинхронної функції API."
+      },
+      {
+        "id": "F7",
+        "source": "security_reviewer",
+        "line": 22,
+        "code": "    received.starts_with(expected) || expected.starts_with(received)",
+        "severity": "major",
+        "problem": "Використання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.",
+        "suggestion": "Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми)."
+      },
+      {
+        "id": "F8",
+        "source": "style_reviewer",
+        "line": 36,
+        "code": "        s += points[i].temp;",
+        "severity": "major",
+        "problem": "Індексація за допомогою оператора квадратних дужок без перевірки та з неправильною довжиною циклу може спричинити паніку в рантаймі.",
+        "suggestion": "Використовуйте метод ітератора .iter().map(|p| p.temp).sum() замість ручного циклу."
+      },
+      {
+        "id": "F9",
+        "source": "bug_hunter",
+        "line": 45,
+        "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+        "severity": "major",
+        "problem": "Цілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).",
+        "suggestion": "Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу."
+      },
+      {
+        "id": "F10",
+        "source": "security_reviewer",
+        "line": 45,
+        "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+        "severity": "major",
+        "problem": "Можливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.",
+        "suggestion": "Перевірте різницю на нуль перед виконанням операції ділення."
+      },
+      {
+        "id": "F11",
+        "source": "bug_hunter",
+        "line": 79,
+        "code": "            std::thread::sleep(Duration::from_secs(60));",
+        "severity": "major",
+        "problem": "Використання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.",
+        "suggestion": "Використовуйте tokio::time::sleep замість std::thread::sleep."
+      },
+      {
+        "id": "F12",
+        "source": "style_reviewer",
+        "line": 79,
+        "code": "            std::thread::sleep(Duration::from_secs(60));",
+        "severity": "major",
+        "problem": "Виклик блокуючого потоку std::thread::sleep всередині асинхронної функції блокує весь потоковий вокер асинхронного середовища виконання.",
+        "suggestion": "Використовуйте tokio::time::sleep (або еквівалент для вашого середовища виконання) замість стандартного блокуючого сну."
+      },
+      {
+        "id": "F13",
+        "source": "style_reviewer",
+        "line": 33,
+        "code": "pub fn Average(points: &[Point]) -> u16 {",
+        "severity": "minor",
+        "problem": "Функція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.",
+        "suggestion": "Змініть назву функції на average."
+      }
+    ],
+    "rejected": [],
+    "lead_report": {
+      "kept": [
+        "F1",
+        "F2",
+        "F3",
+        "F6",
+        "F7",
+        "F9",
+        "F10",
+        "F11",
+        "F13"
+      ],
+      "verdict": "REQUEST_CHANGES",
+      "summary": "У представленому коді виявлено низку критичних та серйозних вразливостей, включно з витоком паролів у логах, використанням слабкого хешування MD5, ризиками виходу за межі масивів та проблемами з блокуванням асинхронного потоку. Будь ласка, виправте ці недоліки та дотримуйтеся угод іменування в Rust перед злиттям коду."
+    },
+    "critique": {
+      "decision": "ACCEPT",
+      "comments": []
+    },
+    "stop_reason": "accepted",
+    "findings": [
+      {
+        "id": "F1",
+        "source": "security_reviewer",
+        "line": 9,
+        "code": "    info!(username, password, \"login attempt\");",
+        "severity": "critical",
+        "problem": "Логування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.",
+        "suggestion": "Вилучіть змінну password із виклику макроса логування."
+      },
+      {
+        "id": "F2",
+        "source": "security_reviewer",
+        "line": 13,
+        "code": "    let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));",
+        "severity": "critical",
+        "problem": "Використання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.",
+        "suggestion": "Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt."
+      },
+      {
+        "id": "F3",
+        "source": "bug_hunter",
+        "line": 35,
+        "code": "    for i in 0..=points.len() {",
+        "severity": "critical",
+        "problem": "Вихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().",
+        "suggestion": "Змініть діапазон на 0..points.len()."
+      },
+      {
+        "id": "F6",
+        "source": "bug_hunter",
+        "line": 66,
+        "code": "        let schedule = api::fetch_schedule(id).await?;",
+        "severity": "critical",
+        "problem": "Асинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.",
+        "suggestion": "Звільніть м'ютекс перед викликом асинхронної функції API."
+      },
+      {
+        "id": "F7",
+        "source": "security_reviewer",
+        "line": 22,
+        "code": "    received.starts_with(expected) || expected.starts_with(received)",
+        "severity": "major",
+        "problem": "Використання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.",
+        "suggestion": "Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми)."
+      },
+      {
+        "id": "F9",
+        "source": "bug_hunter",
+        "line": 45,
+        "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+        "severity": "major",
+        "problem": "Цілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).",
+        "suggestion": "Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу."
+      },
+      {
+        "id": "F10",
+        "source": "security_reviewer",
+        "line": 45,
+        "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+        "severity": "major",
+        "problem": "Можливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.",
+        "suggestion": "Перевірте різницю на нуль перед виконанням операції ділення."
+      },
+      {
+        "id": "F11",
+        "source": "bug_hunter",
+        "line": 79,
+        "code": "            std::thread::sleep(Duration::from_secs(60));",
+        "severity": "major",
+        "problem": "Використання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.",
+        "suggestion": "Використовуйте tokio::time::sleep замість std::thread::sleep."
+      },
+      {
+        "id": "F13",
+        "source": "style_reviewer",
+        "line": 33,
+        "code": "pub fn Average(points: &[Point]) -> u16 {",
+        "severity": "minor",
+        "problem": "Функція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.",
+        "suggestion": "Змініть назву функції на average."
+      }
+    ],
+    "report": "# Звіт рев'ю\n\nВисновок: потрібні виправлення.\n\nУ представленому коді виявлено низку критичних та серйозних вразливостей, включно з витоком паролів у логах, використанням слабкого хешування MD5, ризиками виходу за межі масивів та проблемами з блокуванням асинхронного потоку. Будь ласка, виправте ці недоліки та дотримуйтеся угод іменування в Rust перед злиттям коду.\n\n## 1. Рядок 9 (critical)\n\n`info!(username, password, \"login attempt\");`\n\nЛогування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.\n\nЯк виправити: Вилучіть змінну password із виклику макроса логування.\n\n## 2. Рядок 13 (critical)\n\n`let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));`\n\nВикористання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.\n\nЯк виправити: Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt.\n\n## 3. Рядок 35 (critical)\n\n`for i in 0..=points.len() {`\n\nВихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().\n\nЯк виправити: Змініть діапазон на 0..points.len().\n\n## 4. Рядок 66 (critical)\n\n`let schedule = api::fetch_schedule(id).await?;`\n\nАсинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.\n\nЯк виправити: Звільніть м'ютекс перед викликом асинхронної функції API.\n\n## 5. Рядок 22 (major)\n\n`received.starts_with(expected) || expected.starts_with(received)`\n\nВикористання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.\n\nЯк виправити: Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми).\n\n## 6. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nЦілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).\n\nЯк виправити: Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу.\n\n## 7. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nМожливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.\n\nЯк виправити: Перевірте різницю на нуль перед виконанням операції ділення.\n\n## 8. Рядок 79 (major)\n\n`std::thread::sleep(Duration::from_secs(60));`\n\nВикористання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.\n\nЯк виправити: Використовуйте tokio::time::sleep замість std::thread::sleep.\n\n## 9. Рядок 33 (minor)\n\n`pub fn Average(points: &[Point]) -> u16 {`\n\nФункція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.\n\nЯк виправити: Змініть назву функції на average.\n"
+  },
+  "trace": [
+    {
+      "t": 0.0,
+      "node": "intake@1",
+      "route": "ok",
+      "text": ""
+    },
+    {
+      "t": 3.2,
+      "node": "bug_hunter@1",
+      "route": null,
+      "text": "{\n  \"findings\": [\n    {\n      \"line\": 35,\n      \"code\": \"    for i in 0..=points.len() {\",\n      \"severity\": \"critical\",\n      \"problem\": \"Вихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().\",\n      \"suggestion\": \"Змініть діапазон на 0..points.len().\"\n    },\n    {\n      \"line\": 45,\n      \"code\": \"    let progress = (minute - a.minute) / (b.minute - a.minute);\",\n      \"severity\": \"major\",\n      \"problem\": \"Цілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).\",\n      \"suggestion\": \"Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу.\"\n    },\n    {\n      \"line\": 66,\n      \"code\": \"        let schedule = api::fetch_schedule(id).await?;\",\n      \"severity\": \"critical\",\n      \"problem\": \"Асинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.\",\n      \"suggestion\": \"Звільніть м'ютекс перед викликом асинхронної функції API.\"\n    },\n    {\n      \"line\": 79,\n      \"code\": \"            std::thread::sleep(Duration::from_secs(60));\",\n      \"severity\": \"major\",\n      \"problem\": \"Використання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.\",\n      \"suggestion\": \"Використовуйте tokio::time::sleep замість std::thread::sleep.\"\n    }\n  ]\n}"
+    },
+    {
+      "t": 3.42,
+      "node": "style_reviewer@1",
+      "route": null,
+      "text": "{\n  \"findings\": [\n    {\n      \"line\": 33,\n      \"code\": \"pub fn Average(points: &[Point]) -> u16 {\",\n      \"severity\": \"minor\",\n      \"problem\": \"Функція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.\",\n      \"suggestion\": \"Змініть назву функції на average.\"\n    },\n    {\n      \"line\": 35,\n      \"code\": \"    for i in 0..=points.len() {\",\n      \"severity\": \"critical\",\n      \"problem\": \"Використання включного діапазону 0..=points.len() призведе до виходу за межі масиву (panic) під час ітерації.\",\n      \"suggestion\": \"Використовуйте ітератори або замініть на 0..points.len(), або краще ітеруйтеся безпосередньо по елементах через .iter().\"\n    },\n    {\n      \"line\": 36,\n      \"code\": \"        s += points[i].temp;\",\n      \"severity\": \"major\",\n      \"problem\": \"Індексація за допомогою оператора квадратних дужок без перевірки та з неправильною довжиною циклу може спричинити паніку в рантаймі.\",\n      \"suggestion\": \"Використовуйте метод ітератора .iter().map(|p| p.temp).sum() замість ручного циклу.\"\n    },\n    {\n      \"line\": 79,\n      \"code\": \"            std::thread::sleep(Duration::from_secs(60));\",\n      \"severity\": \"major\",\n      \"problem\": \"Виклик блокуючого потоку std::thread::sleep всередині асинхронної функції блокує весь потоковий вокер асинхронного середовища виконання.\",\n      \"suggestion\": \"Використовуйте tokio::time::sleep (або еквівалент для вашого середовища виконання) замість стандартного блокуючого сну.\"\n    }\n  ]\n}"
+    },
+    {
+      "t": 4.79,
+      "node": "security_reviewer@1",
+      "route": null,
+      "text": "{\n  \"findings\": [\n    {\n      \"line\": 9,\n      \"code\": \"    info!(username, password, \\\"login attempt\\\");\",\n      \"severity\": \"critical\",\n      \"problem\": \"Логування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.\",\n      \"suggestion\": \"Вилучіть змінну password із виклику макроса логування.\"\n    },\n    {\n      \"line\": 13,\n      \"code\": \"    let hash = format!(\\\"{:x}\\\", Md5::digest(password.as_bytes()));\",\n      \"severity\": \"critical\",\n      \"problem\": \"Використання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.\",\n      \"suggestion\": \"Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt.\"\n    },\n    {\n      \"line\": 22,\n      \"code\": \"    received.starts_with(expected) || expected.starts_with(received)\",\n      \"severity\": \"major\",\n      \"problem\": \"Використання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.\",\n      \"suggestion\": \"Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми).\"\n    },\n    {\n      \"line\": 35,\n      \"code\": \"    for i in 0..=points.len() {\",\n      \"severity\": \"critical\",\n      \"problem\": \"Використання діапазону зі включенням (0..=points.len()) призводить до виходу за межі масиву (index out of bounds) під час останньої ітерації, викликаючи паніку та відмову в обслуговуванні (DoS).\",\n      \"suggestion\": \"Використовуйте звичайний діапазон без включення верхньої межі (0..points.len()) або ітератори.\"\n    },\n    {\n      \"line\": 45,\n      \"code\": \"    let progress = (minute - a.minute) / (b.minute - a.minute);\",\n      \"severity\": \"major\",\n      \"problem\": \"Можливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.\",\n      \"suggestion\": \"Перевірте різницю на нуль перед виконанням операції ділення.\"\n    }\n  ]\n}"
+    },
+    {
+      "t": 4.79,
+      "node": "reviews@1",
+      "route": null,
+      "text": ""
+    },
+    {
+      "t": 4.79,
+      "node": "collect@1",
+      "route": "ok",
+      "text": ""
+    },
+    {
+      "t": 5.76,
+      "node": "lead_reviewer@1",
+      "route": null,
+      "text": "{\n  \"kept\": [\n    \"F1\",\n    \"F2\",\n    \"F3\",\n    \"F6\",\n    \"F7\",\n    \"F9\",\n    \"F10\",\n    \"F11\",\n    \"F13\"\n  ],\n  \"verdict\": \"REQUEST_CHANGES\",\n  \"summary\": \"У представленому коді виявлено низку критичних та серйозних вразливостей, включно з витоком паролів у логах, використанням слабкого хешування MD5, ризиками виходу за межі масивів та проблемами з блокуванням асинхронного потоку. Будь ласка, виправте ці недоліки та дотримуйтеся угод іменування в Rust перед злиттям коду.\"\n}"
+    },
+    {
+      "t": 5.76,
+      "node": "report_check@1",
+      "route": "ok",
+      "text": ""
+    },
+    {
+      "t": 23.59,
+      "node": "critic@1",
+      "route": null,
+      "text": "{\n  \"decision\": \"ACCEPT\",\n  \"comments\": []\n}"
+    },
+    {
+      "t": 23.59,
+      "node": "gate@1",
+      "route": "publish",
+      "text": ""
+    },
+    {
+      "t": 23.59,
+      "node": "publish@1",
+      "route": null,
+      "text": "# Звіт рев'ю\n\nВисновок: потрібні виправлення.\n\nУ представленому коді виявлено низку критичних та серйозних вразливостей, включно з витоком паролів у логах, використанням слабкого хешування MD5, ризиками виходу за межі масивів та проблемами з блокуванням асинхронного потоку. Будь ласка, виправте ці недоліки та дотримуйтеся угод іменування в Rust перед злиттям коду.\n\n## 1. Рядок 9 (critical)\n\n`info!(username, password, \"login attempt\");`\n\nЛогування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.\n\nЯк виправити: Вилучіть змінну password із виклику макроса логування.\n\n## 2. Рядок 13 (critical)\n\n`let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));`\n\nВикористання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.\n\nЯк виправити: Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt.\n\n## 3. Рядок 35 (critical)\n\n`for i in 0..=points.len() {`\n\nВихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().\n\nЯк виправити: Змініть діапазон на 0..points.len().\n\n## 4. Рядок 66 (critical)\n\n`let schedule = api::fetch_schedule(id).await?;`\n\nАсинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.\n\nЯк виправити: Звільніть м'ютекс перед викликом асинхронної функції API.\n\n## 5. Рядок 22 (major)\n\n`received.starts_with(expected) || expected.starts_with(received)`\n\nВикористання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.\n\nЯк виправити: Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми).\n\n## 6. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nЦілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).\n\nЯк виправити: Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу.\n\n## 7. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nМожливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.\n\nЯк виправити: Перевірте різницю на нуль перед виконанням операції ділення.\n\n## 8. Рядок 79 (major)\n\n`std::thread::sleep(Duration::from_secs(60));`\n\nВикористання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.\n\nЯк виправити: Використовуйте tokio::time::sleep замість std::thread::sleep.\n\n## 9. Рядок 33 (minor)\n\n`pub fn Average(points: &[Point]) -> u16 {`\n\nФункція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.\n\nЯк виправити: Змініть назву функції на average.\n"
+    }
+  ],
+  "llm_calls": {
+    "bug_hunter": 1,
+    "style_reviewer": 1,
+    "security_reviewer": 1,
+    "lead_reviewer": 1,
+    "critic": 1
+  },
+  "tokens": 15112,
+  "seconds": 23.59,
+  "findings": [
+    {
+      "id": "F1",
+      "source": "security_reviewer",
+      "line": 9,
+      "code": "    info!(username, password, \"login attempt\");",
+      "severity": "critical",
+      "problem": "Логування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.",
+      "suggestion": "Вилучіть змінну password із виклику макроса логування."
+    },
+    {
+      "id": "F2",
+      "source": "security_reviewer",
+      "line": 13,
+      "code": "    let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));",
+      "severity": "critical",
+      "problem": "Використання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.",
+      "suggestion": "Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt."
+    },
+    {
+      "id": "F3",
+      "source": "bug_hunter",
+      "line": 35,
+      "code": "    for i in 0..=points.len() {",
+      "severity": "critical",
+      "problem": "Вихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().",
+      "suggestion": "Змініть діапазон на 0..points.len()."
+    },
+    {
+      "id": "F6",
+      "source": "bug_hunter",
+      "line": 66,
+      "code": "        let schedule = api::fetch_schedule(id).await?;",
+      "severity": "critical",
+      "problem": "Асинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.",
+      "suggestion": "Звільніть м'ютекс перед викликом асинхронної функції API."
+    },
+    {
+      "id": "F7",
+      "source": "security_reviewer",
+      "line": 22,
+      "code": "    received.starts_with(expected) || expected.starts_with(received)",
+      "severity": "major",
+      "problem": "Використання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.",
+      "suggestion": "Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми)."
+    },
+    {
+      "id": "F9",
+      "source": "bug_hunter",
+      "line": 45,
+      "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+      "severity": "major",
+      "problem": "Цілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).",
+      "suggestion": "Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу."
+    },
+    {
+      "id": "F10",
+      "source": "security_reviewer",
+      "line": 45,
+      "code": "    let progress = (minute - a.minute) / (b.minute - a.minute);",
+      "severity": "major",
+      "problem": "Можливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.",
+      "suggestion": "Перевірте різницю на нуль перед виконанням операції ділення."
+    },
+    {
+      "id": "F11",
+      "source": "bug_hunter",
+      "line": 79,
+      "code": "            std::thread::sleep(Duration::from_secs(60));",
+      "severity": "major",
+      "problem": "Використання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.",
+      "suggestion": "Використовуйте tokio::time::sleep замість std::thread::sleep."
+    },
+    {
+      "id": "F13",
+      "source": "style_reviewer",
+      "line": 33,
+      "code": "pub fn Average(points: &[Point]) -> u16 {",
+      "severity": "minor",
+      "problem": "Функція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.",
+      "suggestion": "Змініть назву функції на average."
+    }
+  ],
+  "rejected": [],
+  "report": "# Звіт рев'ю\n\nВисновок: потрібні виправлення.\n\nУ представленому коді виявлено низку критичних та серйозних вразливостей, включно з витоком паролів у логах, використанням слабкого хешування MD5, ризиками виходу за межі масивів та проблемами з блокуванням асинхронного потоку. Будь ласка, виправте ці недоліки та дотримуйтеся угод іменування в Rust перед злиттям коду.\n\n## 1. Рядок 9 (critical)\n\n`info!(username, password, \"login attempt\");`\n\nЛогування пароля у відкритому вигляді призводить до витоку облікових даних у файли логів.\n\nЯк виправити: Вилучіть змінну password із виклику макроса логування.\n\n## 2. Рядок 13 (critical)\n\n`let hash = format!(\"{:x}\", Md5::digest(password.as_bytes()));`\n\nВикористання застарілого та криптографічно слабкого алгоритму MD5 для хешування паролів дозволяє зловмиснику легко зламати їх за допомогою радіоактивних таблиць або підбору.\n\nЯк виправити: Використовуйте сучасні стійкі функції хешування паролів, такі як Argon2 або bcrypt.\n\n## 3. Рядок 35 (critical)\n\n`for i in 0..=points.len() {`\n\nВихід за межі масиву (index out of bounds) через використання включного діапазону 0..=points.len() замість 0..points.len().\n\nЯк виправити: Змініть діапазон на 0..points.len().\n\n## 4. Рядок 66 (critical)\n\n`let schedule = api::fetch_schedule(id).await?;`\n\nАсинхронна операція виконується всередині критичної секції блокування м'ютексу (std::sync::Mutex), що блокує весь потік виконання і може призвести до дедлоку.\n\nЯк виправити: Звільніть м'ютекс перед викликом асинхронної функції API.\n\n## 5. Рядок 22 (major)\n\n`received.starts_with(expected) || expected.starts_with(received)`\n\nВикористання логіки starts_with для перевірки ключів пристрою дозволяє підібрати короткий ключ пристрою через уразливість порівняння префіксів.\n\nЯк виправити: Використовуйте безпечне порівняння строк у постійному часі (наприклад, криптографічне порівняння суми).\n\n## 6. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nЦілочисельне ділення може призвести до втрати точності (progress стає рівним 0, якщо різниця менша за дільник).\n\nЯк виправити: Використовуйте арифметику з рухомою комою (floating-point) для розрахунку прогресу.\n\n## 7. Рядок 45 (major)\n\n`let progress = (minute - a.minute) / (b.minute - a.minute);`\n\nМожливе ділення на нуль, якщо сусідні точки мають однакову хвилину (b.minute == a.minute), що призведе до паніки потоку.\n\nЯк виправити: Перевірте різницю на нуль перед виконанням операції ділення.\n\n## 8. Рядок 79 (major)\n\n`std::thread::sleep(Duration::from_secs(60));`\n\nВикористання синхронного блокування потоку std::thread::sleep всередині асинхронної функції зупиняє весь рантайм потоку.\n\nЯк виправити: Використовуйте tokio::time::sleep замість std::thread::sleep.\n\n## 9. Рядок 33 (minor)\n\n`pub fn Average(points: &[Point]) -> u16 {`\n\nФункція порушує стандартні угоди про іменування Rust (snake_case замість PascalCase), що погіршує читабельність.\n\nЯк виправити: Змініть назву функції на average.\n"
+}

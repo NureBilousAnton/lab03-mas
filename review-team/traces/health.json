@@ -1,0 +1,103 @@
+{
+  "state": {
+    "lines": [
+      "use axum::{Json, extract::State, http::StatusCode};",
+      "use serde::Serialize;",
+      "use sqlx::PgPool;",
+      "",
+      "#[derive(Debug, Serialize)]",
+      "pub struct Health {",
+      "    status: &'static str,",
+      "}",
+      "",
+      "/// Reports whether the server can reach its database.",
+      "pub async fn health(State(pool): State<PgPool>) -> (StatusCode, Json<Health>) {",
+      "    match sqlx::query(\"SELECT 1\").execute(&pool).await {",
+      "        Ok(_) => (StatusCode::OK, Json(Health { status: \"healthy\" })),",
+      "        Err(error) => {",
+      "            tracing::error!(%error, \"health check failed\");",
+      "",
+      "            let body = Health { status: \"no_database_connection\" };",
+      "            (StatusCode::SERVICE_UNAVAILABLE, Json(body))",
+      "        }",
+      "    }",
+      "}"
+    ],
+    "listing": "  1 | use axum::{Json, extract::State, http::StatusCode};\n  2 | use serde::Serialize;\n  3 | use sqlx::PgPool;\n  4 | \n  5 | #[derive(Debug, Serialize)]\n  6 | pub struct Health {\n  7 |     status: &'static str,\n  8 | }\n  9 | \n 10 | /// Reports whether the server can reach its database.\n 11 | pub async fn health(State(pool): State<PgPool>) -> (StatusCode, Json<Health>) {\n 12 |     match sqlx::query(\"SELECT 1\").execute(&pool).await {\n 13 |         Ok(_) => (StatusCode::OK, Json(Health { status: \"healthy\" })),\n 14 |         Err(error) => {\n 15 |             tracing::error!(%error, \"health check failed\");\n 16 | \n 17 |             let body = Health { status: \"no_database_connection\" };\n 18 |             (StatusCode::SERVICE_UNAVAILABLE, Json(body))\n 19 |         }\n 20 |     }\n 21 | }",
+    "drafts": 0,
+    "feedback": "",
+    "style_reviewer": {
+      "findings": []
+    },
+    "bug_hunter": {
+      "findings": []
+    },
+    "security_reviewer": {
+      "findings": []
+    },
+    "candidates": [],
+    "rejected": [],
+    "lead_report": {
+      "kept": [],
+      "verdict": "APPROVE",
+      "summary": ""
+    },
+    "stop_reason": "no_findings",
+    "findings": [],
+    "report": "# Звіт рев'ю\n\nВисновок: зміни можна прийняти.\n\nЗауважень немає.\n"
+  },
+  "trace": [
+    {
+      "t": 0.0,
+      "node": "intake@1",
+      "route": "ok",
+      "text": ""
+    },
+    {
+      "t": 0.66,
+      "node": "style_reviewer@1",
+      "route": null,
+      "text": "{\n  \"findings\": []\n}"
+    },
+    {
+      "t": 0.83,
+      "node": "bug_hunter@1",
+      "route": null,
+      "text": "{\n  \"findings\": []\n}"
+    },
+    {
+      "t": 1.09,
+      "node": "security_reviewer@1",
+      "route": null,
+      "text": "{\"findings\": []}"
+    },
+    {
+      "t": 1.09,
+      "node": "reviews@1",
+      "route": null,
+      "text": ""
+    },
+    {
+      "t": 1.09,
+      "node": "collect@1",
+      "route": "clean",
+      "text": ""
+    },
+    {
+      "t": 1.09,
+      "node": "publish@1",
+      "route": null,
+      "text": "# Звіт рев'ю\n\nВисновок: зміни можна прийняти.\n\nЗауважень немає.\n"
+    }
+  ],
+  "llm_calls": {
+    "style_reviewer": 1,
+    "bug_hunter": 1,
+    "security_reviewer": 1
+  },
+  "tokens": 1720,
+  "seconds": 1.09,
+  "findings": [],
+  "rejected": [],
+  "report": "# Звіт рев'ю\n\nВисновок: зміни можна прийняти.\n\nЗауважень немає.\n"
+}
